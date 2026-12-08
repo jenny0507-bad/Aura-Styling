@@ -95,7 +95,7 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
           <div className="text-xs uppercase tracking-widest text-[var(--aura-text-faint)] mb-1 font-medium">
             Digital Wardrobe Management
           </div>
-          <h1 className="font-editorial text-4xl font-semibold text-[var(--aura-text-primary)]">
+          <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-[var(--aura-text-primary)]">
             My Curated Closet
           </h1>
           <p className="text-xs text-[var(--aura-text-subtle)] mt-1 max-w-xl">
@@ -103,7 +103,7 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0">
           {hasUnusedItems && (
             <button
               onClick={onStyleUnused}
@@ -188,12 +188,12 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2 border-t sm:border-t-0 sm:border-l border-[var(--aura-border)] pt-2 sm:pt-0 sm:pl-3">
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 border-t sm:border-t-0 sm:border-l border-[var(--aura-border)] pt-2 sm:pt-0 sm:pl-3">
               {allAesthetics.length > 0 && (
                 <select
                   value={aestheticFilter}
                   onChange={(e) => setAestheticFilter(e.target.value)}
-                  className="text-xs px-3 py-1.5 bg-[var(--aura-canvas)] border border-[var(--aura-border-strong)] rounded-lg text-[var(--aura-text-body)] focus:outline-none cursor-pointer"
+                  className="w-full sm:w-auto text-xs px-3 py-1.5 bg-[var(--aura-canvas)] border border-[var(--aura-border-strong)] rounded-lg text-[var(--aura-text-body)] focus:outline-none cursor-pointer"
                 >
                   <option value="all">All Aesthetics</option>
                   {allAesthetics.map((a) => (
@@ -207,7 +207,9 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
               <select
                 value={wearFilter}
                 onChange={(e) => setWearFilter(e.target.value as typeof wearFilter)}
-                className="text-xs px-3 py-1.5 bg-[var(--aura-canvas)] border border-[var(--aura-border-strong)] rounded-lg text-[var(--aura-text-body)] focus:outline-none cursor-pointer"
+                className={`w-full sm:w-auto text-xs px-3 py-1.5 bg-[var(--aura-canvas)] border border-[var(--aura-border-strong)] rounded-lg text-[var(--aura-text-body)] focus:outline-none cursor-pointer ${
+                  allAesthetics.length === 0 ? 'col-span-2' : ''
+                }`}
               >
                 <option value="all">All Wear Status</option>
                 <option value="unworn">Never Worn</option>
@@ -244,7 +246,7 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-6">
               {filteredItems.map((item) => {
                 const isUnused = (item.timesWorn || 0) === 0;
                 const isConfirmingDelete = confirmDeleteId === item.id;
@@ -292,12 +294,12 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
                     </div>
 
                     {/* Card Content */}
-                    <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+                    <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between space-y-2.5 sm:space-y-3">
                       <div>
-                        <div className="flex items-center gap-1.5 text-[11px] text-[var(--aura-text-subtle)] uppercase tracking-wider font-medium mb-1">
-                          <span>{item.subcategory}</span>
+                        <div className="flex items-center gap-1 text-[10px] sm:text-[11px] text-[var(--aura-text-subtle)] uppercase tracking-wider font-medium mb-1 truncate">
+                          <span className="truncate">{item.subcategory}</span>
                           <span aria-hidden="true">·</span>
-                          <span>{item.primaryColor}</span>
+                          <span className="truncate">{item.primaryColor}</span>
                         </div>
 
                         <h3 className="text-sm font-semibold text-[var(--aura-text-primary)] leading-snug line-clamp-2">
@@ -355,11 +357,11 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
                           <>
                             <button
                               onClick={() => onLogWear(item.id)}
-                              className="text-xs px-3 py-1.5 rounded-lg bg-[var(--aura-canvas)] hover:bg-[var(--aura-surface-hover)] text-[var(--aura-text-primary)] font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
+                              className="text-[11px] sm:text-xs px-2 sm:px-3 py-1.5 rounded-lg bg-[var(--aura-canvas)] hover:bg-[var(--aura-surface-hover)] text-[var(--aura-text-primary)] font-medium transition-colors flex items-center gap-1 cursor-pointer"
                               title="Log worn today"
                             >
                               <Check className="w-3 h-3 text-[#4A7856] dark:text-[#78B588]" />
-                              <span>Wear Today</span>
+                              <span>Wear</span>
                             </button>
 
                             <div className="flex items-center gap-1">

@@ -41,6 +41,21 @@ export interface BeautyStyling {
   finishingTouches: string;
 }
 
+export interface TryOnPieceNote {
+  itemId: string;
+  itemName: string;
+  fitCue: string;
+}
+
+export interface TryOnAnalysis {
+  silhouetteFitSummary: string;
+  colorHarmonyNotes: string;
+  proportionTips: string;
+  paletteSwatches: string[];
+  pieceNotes: TryOnPieceNote[];
+  generatedAt: string;
+}
+
 export interface Outfit {
   id: string;
   title: string;
@@ -51,6 +66,7 @@ export interface Outfit {
   stylingRationale: string;
   beauty: BeautyStyling;
   tryOnImageUrl?: string | null;
+  tryOnAnalysis?: TryOnAnalysis | null;
   isFavorite?: boolean;
   savedAt?: string;
   dayScheduled?: string;

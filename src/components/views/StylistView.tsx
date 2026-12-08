@@ -17,16 +17,19 @@ import {
   OccasionType,
   AestheticType,
 } from '../../types/wardrobe';
+import { getWeekDates } from '../../utils/weather';
 
 interface StylistViewProps {
   wardrobe: WardrobeItem[];
   onSelectForTryOn: (outfit: Outfit) => void;
   onSaveLook: (outfit: Outfit) => void;
-  onScheduleLook: (day: string, lookId: string) => void;
+  onScheduleLook: (dayKey: string, lookId: string) => void;
   onOpenUpload: () => void;
   savedLooks: Outfit[];
   initialPrioritizeUnused?: boolean;
   initialAesthetic?: AestheticType | null;
+  initialWeather?: string | null;
+  targetScheduleDateKey?: string | null;
 }
 
 const OCCASIONS: OccasionType[] = [
@@ -84,10 +87,12 @@ export const StylistView: React.FC<StylistViewProps> = ({
   savedLooks,
   initialPrioritizeUnused = false,
   initialAesthetic = null,
+  initialWeather = null,
+  targetScheduleDateKey = null,
 }) => {
   const [occasion, setOccasion] = useState<OccasionType>('Casual Outings');
   const [aesthetic, setAesthetic] = useState<AestheticType>(initialAesthetic || 'Clean Girl');
-  const [weather, setWeather] = useState('Mild / Spring');
+  const [weather, setWeather] = useState(initialWeather || 'Mild / Spring');
   const [comfort, setComfort] = useState('Chic & Polished (Smart Tailoring)');
   const [prioritizeUnused, setPrioritizeUnused] = useState(initialPrioritizeUnused);
   const [colorTone, setColorTone] = useState('');
@@ -97,12 +102,19 @@ export const StylistView: React.FC<StylistViewProps> = ({
   const [outfits, setOutfits] = useState<Outfit[]>([]);
   const [expandedBeautyId, setExpandedBeautyId] = useState<string | null>(null);
   const [scheduleModalOutfit, setScheduleModalOutfit] = useState<Outfit | null>(null);
+  const [scheduledSuccessId, setScheduledSuccessId] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialAesthetic) {
       setAesthetic(initialAesthetic);
     }
   }, [initialAesthetic]);
+
+  useEffect(() => {
+    if (initialWeather && WEATHERS.includes(initialWeather)) {
+      setWeather(initialWeather);
+    }
+  }, [initialWeather]);
 
   useEffect(() => {
     if (initialPrioritizeUnused) {
@@ -136,6 +148,11 @@ export const StylistView: React.FC<StylistViewProps> = ({
 
       const data = await response.json();
 
+      if (!response.ok) {
+        setErrorMsg(data.error || 'Could not generate outfit options right now. Please try again.');
+        return;
+      }
+
       if (data.outfits && Array.isArray(data.outfits) && data.outfits.length > 0) {
         // Ensure every returned itemId actually exists in wardrobe
         const validIds = new Set(wardrobe.map((w) => w.id));
@@ -156,7 +173,7 @@ export const StylistView: React.FC<StylistViewProps> = ({
 
       fallbackGenerateOutfits();
     } catch {
-      fallbackGenerateOutfits();
+      setErrorMsg('Unable to reach the styling server. Please try again.');
     } finally {
       setIsGenerating(false);
     }
@@ -335,30 +352,38 @@ export const StylistView: React.FC<StylistViewProps> = ({
         <div className="text-xs uppercase tracking-widest text-[var(--aura-text-faint)] mb-1 font-medium">
           Occasion-Based Styling Engine
         </div>
-        <h1 className="font-editorial text-4xl font-semibold text-[var(--aura-text-primary)]">
+        <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-[var(--aura-text-primary)]">
           AI Personal Stylist
         </h1>
         <p className="text-xs text-[var(--aura-text-subtle)] mt-1 max-w-2xl">
           Select what you're dressing up for. Aura composes coordinated outfits strictly
           using your uploaded wardrobe, complete with beauty, hair, and try-on previews.
         </p>
+        {targetScheduleDateKey && (
+          <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--aura-surface-warm)] border border-[var(--aura-border-strong)] text-[11px] font-medium text-[var(--aura-text-primary)]">
+            <Calendar className="w-3.5 h-3.5 text-[var(--aura-accent)]" />
+            <span>
+              Styling for calendar date <strong>{targetScheduleDateKey}</strong> ({weather})
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Interactive Occasion & Styling Controls Form */}
-      <div className="bg-[var(--aura-surface)] rounded-3xl p-6 sm:p-8 border border-[var(--aura-border)] shadow-xs space-y-6">
+      <div className="bg-[var(--aura-surface)] rounded-3xl p-4 sm:p-8 border border-[var(--aura-border)] shadow-xs space-y-5 sm:space-y-6">
         {/* Occasion Selection */}
         <div>
           <label className="block text-xs uppercase tracking-wider text-[var(--aura-text-subtle)] font-semibold mb-3">
             1. Select Your Occasion
           </label>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex items-center sm:flex-wrap gap-2 overflow-x-auto sm:overflow-visible no-scrollbar pb-1 sm:pb-0">
             {OCCASIONS.map((occ) => {
               const isSelected = occasion === occ;
               return (
                 <button
                   key={occ}
                   onClick={() => setOccasion(occ)}
-                  className={`px-3.5 py-2 text-xs rounded-full whitespace-nowrap transition-all cursor-pointer font-medium ${
+                  className={`px-3.5 py-2 text-xs rounded-full whitespace-nowrap transition-all cursor-pointer font-medium shrink-0 ${
                     isSelected
                       ? 'bg-[var(--aura-btn-primary)] text-[var(--aura-btn-primary-text)] shadow-xs'
                       : 'bg-[var(--aura-canvas)] text-[var(--aura-text-secondary)] hover:bg-[var(--aura-surface-hover)] border border-[var(--aura-border)]'
@@ -376,14 +401,14 @@ export const StylistView: React.FC<StylistViewProps> = ({
           <label className="block text-xs uppercase tracking-wider text-[var(--aura-text-subtle)] font-semibold mb-3">
             2. Preferred Aesthetic
           </label>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex items-center sm:flex-wrap gap-2 overflow-x-auto sm:overflow-visible no-scrollbar pb-1 sm:pb-0">
             {AESTHETICS.map((aes) => {
               const isSelected = aesthetic === aes;
               return (
                 <button
                   key={aes}
                   onClick={() => setAesthetic(aes)}
-                  className={`px-3.5 py-1.5 text-xs rounded-full whitespace-nowrap transition-all cursor-pointer font-medium ${
+                  className={`px-3.5 py-1.5 text-xs rounded-full whitespace-nowrap transition-all cursor-pointer font-medium shrink-0 ${
                     isSelected
                       ? 'bg-[var(--aura-accent)] text-white shadow-xs'
                       : 'bg-[var(--aura-canvas)] text-[var(--aura-text-secondary)] hover:bg-[var(--aura-surface-hover)] border border-[var(--aura-border)]'
@@ -541,7 +566,7 @@ export const StylistView: React.FC<StylistViewProps> = ({
               return (
                 <div
                   key={outfit.id}
-                  className="bg-[var(--aura-surface)] rounded-3xl border border-[var(--aura-border)] p-6 sm:p-8 shadow-sm space-y-6 hover:border-[var(--aura-border-strong)] transition-all"
+                  className="bg-[var(--aura-surface)] rounded-3xl border border-[var(--aura-border)] p-4 sm:p-8 shadow-sm space-y-6 hover:border-[var(--aura-border-strong)] transition-all"
                 >
                   {/* Outfit Header */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--aura-border-light)] pb-4">
@@ -556,10 +581,10 @@ export const StylistView: React.FC<StylistViewProps> = ({
                       </h3>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         onClick={() => handleSave(outfit)}
-                        className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
+                        className={`flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
                           isSaved
                             ? 'bg-[var(--aura-surface-warm)] text-[var(--aura-accent)]'
                             : 'bg-[var(--aura-surface)] border border-[var(--aura-border-strong)] text-[var(--aura-text-primary)] hover:bg-[var(--aura-canvas)]'
@@ -572,17 +597,40 @@ export const StylistView: React.FC<StylistViewProps> = ({
                       <button
                         onClick={() => {
                           if (!isSaved) onSaveLook(outfit);
-                          setScheduleModalOutfit(outfit);
+                          if (targetScheduleDateKey) {
+                            onScheduleLook(targetScheduleDateKey, outfit.id);
+                            setScheduledSuccessId(outfit.id);
+                            setTimeout(
+                              () =>
+                                setScheduledSuccessId((curr) =>
+                                  curr === outfit.id ? null : curr
+                                ),
+                              2500
+                            );
+                          } else {
+                            setScheduleModalOutfit(outfit);
+                          }
                         }}
-                        className="p-2 rounded-full border border-[var(--aura-border-strong)] text-[var(--aura-text-primary)] hover:bg-[var(--aura-canvas)] transition-colors cursor-pointer"
-                        title="Schedule in Weekly Planner"
+                        className={`flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-medium transition-colors cursor-pointer ${
+                          scheduledSuccessId === outfit.id
+                            ? 'border-[var(--aura-accent)] bg-[var(--aura-surface-warm)] text-[var(--aura-accent)]'
+                            : 'border-[var(--aura-border-strong)] text-[var(--aura-text-primary)] hover:bg-[var(--aura-canvas)]'
+                        }`}
+                        title="Schedule in Weekly Calendar"
                       >
-                        <Calendar className="w-4 h-4" />
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>
+                          {scheduledSuccessId === outfit.id
+                            ? 'Scheduled'
+                            : targetScheduleDateKey
+                              ? `Add to ${targetScheduleDateKey.slice(5)}`
+                              : 'Schedule'}
+                        </span>
                       </button>
 
                       <button
                         onClick={() => onSelectForTryOn(outfit)}
-                        className="flex items-center gap-2 px-5 py-2 rounded-full bg-[var(--aura-btn-primary)] text-[var(--aura-btn-primary-text)] text-xs font-semibold uppercase tracking-wider hover:bg-[var(--aura-btn-primary-hover)] transition-all cursor-pointer shadow-xs"
+                        className="flex items-center gap-2 px-4 sm:px-5 py-2 rounded-full bg-[var(--aura-btn-primary)] text-[var(--aura-btn-primary-text)] text-xs font-semibold uppercase tracking-wider hover:bg-[var(--aura-btn-primary-hover)] transition-all cursor-pointer shadow-xs"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>Try On on Me</span>
@@ -745,33 +793,37 @@ export const StylistView: React.FC<StylistViewProps> = ({
 
       {/* Schedule Outfit Modal */}
       {scheduleModalOutfit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="w-full max-w-sm bg-[var(--aura-surface)] rounded-2xl p-6 shadow-xl border border-[var(--aura-border)] space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-xs">
+          <div className="w-full max-w-sm bg-[var(--aura-surface)] rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 shadow-xl border border-[var(--aura-border)] space-y-4">
             <h3 className="font-editorial text-xl font-semibold text-[var(--aura-text-primary)]">
-              Schedule for Upcoming Day
+              Schedule in Weekly Calendar
             </h3>
             <p className="text-xs text-[var(--aura-text-subtle)]">
-              Select which day you want to wear "{scheduleModalOutfit.title}".
+              Select which day this week to wear "{scheduleModalOutfit.title}".
             </p>
             <div className="grid grid-cols-2 gap-2 pt-2">
-              {[
-                'Monday',
-                'Tuesday',
-                'Wednesday',
-                'Thursday',
-                'Friday',
-                'Saturday',
-                'Sunday',
-              ].map((day) => (
+              {getWeekDates(0).map((d) => (
                 <button
-                  key={day}
+                  key={d.dateKey}
                   onClick={() => {
-                    onScheduleLook(day, scheduleModalOutfit.id);
+                    onScheduleLook(d.dateKey, scheduleModalOutfit.id);
                     setScheduleModalOutfit(null);
+                    setScheduledSuccessId(scheduleModalOutfit.id);
+                    setTimeout(
+                      () =>
+                        setScheduledSuccessId((curr) =>
+                          curr === scheduleModalOutfit.id ? null : curr
+                        ),
+                      2500
+                    );
                   }}
-                  className="p-2 text-xs rounded-lg border border-[var(--aura-border-strong)] hover:bg-[var(--aura-btn-primary)] hover:text-[var(--aura-btn-primary-text)] transition-colors cursor-pointer text-[var(--aura-text-body)] font-medium"
+                  className="p-2.5 text-left rounded-xl border border-[var(--aura-border-strong)] hover:bg-[var(--aura-btn-primary)] hover:text-[var(--aura-btn-primary-text)] transition-colors cursor-pointer text-[var(--aura-text-body)]"
                 >
-                  {day}
+                  <span className="text-xs font-semibold block">{d.weekday}</span>
+                  <span className="text-[10px] opacity-75">
+                    {d.monthShort} {d.dayNumber}
+                    {d.isToday ? ' · Today' : ''}
+                  </span>
                 </button>
               ))}
             </div>

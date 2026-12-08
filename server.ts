@@ -1,9 +1,10 @@
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 
 dotenv.config();
@@ -58,6 +59,154 @@ function writeJsonFile<T>(filePath: string, data: T): void {
   } catch (err) {
     console.error(`Error writing ${filePath}:`, err);
   }
+}
+
+const ACTIVE_TEXT_VISION_MODEL = 'gemini-4-hydrogen';
+
+const ALLOWED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_UPLOAD_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB per image
+
+function normalizeImageMime(rawMime: string): string | null {
+  const lower = rawMime.split(';')[0].trim().toLowerCase();
+  if (lower === 'image/jpg') return 'image/jpeg';
+  return ALLOWED_IMAGE_MIME_TYPES.has(lower) ? lower : null;
+}
+
+function detectImageMimeFromMagicBytes(buf: Buffer): string | null {
+  if (buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+function parseImageDataUrl(
+  raw: string,
+  fallbackMime = 'image/jpeg',
+  options?: { strictFormat?: boolean }
+): { data: string; mimeType: string; byteLength: number } | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/')) {
+    return null;
+  }
+
+  let rawMime = fallbackMime;
+  let base64Payload = trimmed;
+
+  const dataUrlMatch = trimmed.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/);
+  if (dataUrlMatch) {
+    rawMime = dataUrlMatch[1];
+    base64Payload = dataUrlMatch[2].replace(/\s+/g, '');
+  } else if (trimmed.startsWith('data:')) {
+    return null;
+  } else {
+    base64Payload = trimmed.replace(/\s+/g, '');
+  }
+
+  let normalizedMime = normalizeImageMime(rawMime);
+  if (!normalizedMime) return null;
+
+  const estimatedBytes = Math.floor((base64Payload.length * 3) / 4);
+  if (estimatedBytes <= 0 || estimatedBytes > MAX_UPLOAD_IMAGE_BYTES) {
+    return null;
+  }
+
+  if (options?.strictFormat) {
+    const headerBuf = Buffer.from(base64Payload.slice(0, 64), 'base64');
+    const detectedMime = detectImageMimeFromMagicBytes(headerBuf);
+    if (!detectedMime) {
+      return null;
+    }
+    normalizedMime = detectedMime;
+  }
+
+  return { mimeType: normalizedMime, data: base64Payload, byteLength: estimatedBytes };
+}
+
+async function generateWithRetry<T>(operation: () => Promise<T>, maxAttempts = 2): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await operation();
+    } catch (err: any) {
+      lastError = err;
+      const status = Number(err?.status || err?.code || 0);
+      const isTransient = status === 503 || status === 500;
+      if (!isTransient || attempt === maxAttempts) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
+    }
+  }
+  throw lastError;
+}
+
+function sendGeminiError(
+  res: express.Response,
+  error: any,
+  fallbackMessage: string
+) {
+  const status = Number(error?.status || error?.code || 500);
+  const rawMessage = String(error?.message || '');
+
+  if (status === 429 || rawMessage.includes('RESOURCE_EXHAUSTED')) {
+    return res.status(429).json({
+      error:
+        'Rate limit reached on your current API tier. Please wait a moment and try again, or select a billing-enabled API key in Settings > Secrets for higher limits.',
+      code: 'RESOURCE_EXHAUSTED',
+    });
+  }
+
+  if (
+    status === 403 ||
+    rawMessage.includes('PERMISSION_DENIED') ||
+    rawMessage.includes('API_KEY_INVALID')
+  ) {
+    return res.status(status === 403 ? 403 : 400).json({
+      error:
+        'API key error. Please check or select a valid Gemini API key in Settings > Secrets.',
+      code: 'API_KEY_ERROR',
+    });
+  }
+
+  if (status === 404 || rawMessage.includes('NOT_FOUND')) {
+    return res.status(502).json({
+      error: 'The AI model is temporarily unavailable. Please try again shortly.',
+      code: 'MODEL_UNAVAILABLE',
+    });
+  }
+
+  if (status === 503 || rawMessage.includes('UNAVAILABLE')) {
+    return res.status(503).json({
+      error:
+        'AI styling service is experiencing temporary high demand. Please retry in a few seconds.',
+      code: 'SERVICE_BUSY',
+    });
+  }
+
+  return res.status(status >= 400 && status < 600 ? status : 500).json({
+    error: fallbackMessage,
+    code: 'AI_REQUEST_FAILED',
+  });
 }
 
 // REST API ROUTES
@@ -121,7 +270,10 @@ app.post('/api/ai/analyze-clothing', async (req, res) => {
       return res.status(400).json({ error: 'imageBase64 is required' });
     }
 
-    const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '');
+    const parsedImage = parseImageDataUrl(imageBase64, mimeType);
+    if (!parsedImage) {
+      return res.status(400).json({ error: 'A valid base64 image is required.' });
+    }
 
     const prompt = `Analyze this uploaded fashion item with the precision of a high-end luxury fashion archivist.
 Extract:
@@ -136,55 +288,56 @@ Extract:
 9. material: Fabric or material description (e.g., "100% Breathable Woven Linen", "Heavyweight Mulberry Silk")
 10. stylingTips: A 1-2 sentence pro-stylist tip on how to pair this piece effortlessly.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              data: cleanBase64,
-              mimeType,
+    const response = await generateWithRetry(() =>
+      ai.models.generateContent({
+        model: ACTIVE_TEXT_VISION_MODEL,
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                data: parsedImage.data,
+                mimeType: parsedImage.mimeType,
+              },
             },
-          },
-          { text: prompt },
-        ],
-      },
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            title: { type: Type.STRING },
-            category: { type: Type.STRING },
-            subcategory: { type: Type.STRING },
-            primaryColor: { type: Type.STRING },
-            secondaryColors: { type: Type.ARRAY, items: { type: Type.STRING } },
-            aesthetics: { type: Type.ARRAY, items: { type: Type.STRING } },
-            season: { type: Type.ARRAY, items: { type: Type.STRING } },
-            occasions: { type: Type.ARRAY, items: { type: Type.STRING } },
-            material: { type: Type.STRING },
-            stylingTips: { type: Type.STRING },
-          },
-          required: [
-            'title',
-            'category',
-            'subcategory',
-            'primaryColor',
-            'aesthetics',
-            'season',
-            'occasions',
-            'material',
-            'stylingTips',
+            { text: prompt },
           ],
         },
-      },
-    });
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              category: { type: Type.STRING },
+              subcategory: { type: Type.STRING },
+              primaryColor: { type: Type.STRING },
+              secondaryColors: { type: Type.ARRAY, items: { type: Type.STRING } },
+              aesthetics: { type: Type.ARRAY, items: { type: Type.STRING } },
+              season: { type: Type.ARRAY, items: { type: Type.STRING } },
+              occasions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              material: { type: Type.STRING },
+              stylingTips: { type: Type.STRING },
+            },
+            required: [
+              'title',
+              'category',
+              'subcategory',
+              'primaryColor',
+              'aesthetics',
+              'season',
+              'occasions',
+              'material',
+              'stylingTips',
+            ],
+          },
+        },
+      })
+    );
 
     const parsed = JSON.parse(response.text || '{}');
     res.json({ analysis: parsed });
   } catch (error: any) {
-    console.error('AI clothing analysis error:', error);
-    res.status(500).json({ error: error.message || 'Failed to analyze clothing item' });
+    return sendGeminiError(res, error, 'Could not analyze this clothing photo right now.');
   }
 });
 
@@ -261,156 +414,521 @@ For EACH outfit, you MUST provide:
    - layeringAdvice: Specific pro styling tricks (e.g., "French tuck the knit loosely", "Roll blazer cuffs once to highlight the gold watch")
    - finishingTouches: Final sensory or aesthetic detail (scent profile, posture, bag carry style)`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: systemPrompt,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              id: { type: Type.STRING },
-              title: { type: Type.STRING },
-              aesthetic: { type: Type.STRING },
-              itemIds: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              colorCoordination: { type: Type.STRING },
-              stylingRationale: { type: Type.STRING },
-              beauty: {
-                type: Type.OBJECT,
-                properties: {
-                  makeup: {
-                    type: Type.OBJECT,
-                    properties: {
-                      style: { type: Type.STRING },
-                      lips: { type: Type.STRING },
-                      blush: { type: Type.STRING },
-                      eyes: { type: Type.STRING },
-                    },
-                    required: ['style', 'lips', 'blush', 'eyes'],
-                  },
-                  hair: {
-                    type: Type.OBJECT,
-                    properties: {
-                      style: { type: Type.STRING },
-                      details: { type: Type.STRING },
-                    },
-                    required: ['style', 'details'],
-                  },
-                  nails: { type: Type.STRING },
-                  layeringAdvice: { type: Type.STRING },
-                  finishingTouches: { type: Type.STRING },
+    const response = await generateWithRetry(() =>
+      ai.models.generateContent({
+        model: ACTIVE_TEXT_VISION_MODEL,
+        contents: systemPrompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                id: { type: Type.STRING },
+                title: { type: Type.STRING },
+                aesthetic: { type: Type.STRING },
+                itemIds: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
                 },
-                required: ['makeup', 'hair', 'nails', 'layeringAdvice', 'finishingTouches'],
+                colorCoordination: { type: Type.STRING },
+                stylingRationale: { type: Type.STRING },
+                beauty: {
+                  type: Type.OBJECT,
+                  properties: {
+                    makeup: {
+                      type: Type.OBJECT,
+                      properties: {
+                        style: { type: Type.STRING },
+                        lips: { type: Type.STRING },
+                        blush: { type: Type.STRING },
+                        eyes: { type: Type.STRING },
+                      },
+                      required: ['style', 'lips', 'blush', 'eyes'],
+                    },
+                    hair: {
+                      type: Type.OBJECT,
+                      properties: {
+                        style: { type: Type.STRING },
+                        details: { type: Type.STRING },
+                      },
+                      required: ['style', 'details'],
+                    },
+                    nails: { type: Type.STRING },
+                    layeringAdvice: { type: Type.STRING },
+                    finishingTouches: { type: Type.STRING },
+                  },
+                  required: ['makeup', 'hair', 'nails', 'layeringAdvice', 'finishingTouches'],
+                },
               },
+              required: [
+                'id',
+                'title',
+                'aesthetic',
+                'itemIds',
+                'colorCoordination',
+                'stylingRationale',
+                'beauty',
+              ],
             },
-            required: [
-              'id',
-              'title',
-              'aesthetic',
-              'itemIds',
-              'colorCoordination',
-              'stylingRationale',
-              'beauty',
-            ],
           },
         },
-      },
-    });
+      })
+    );
 
     const outfits = JSON.parse(response.text || '[]');
     res.json({ outfits });
   } catch (error: any) {
-    console.error('AI outfit generation error:', error);
-    res.status(500).json({ error: error.message || 'Failed to generate outfits' });
+    return sendGeminiError(res, error, 'Could not generate outfit recommendations right now.');
   }
 });
 
-// AI Personal Virtual Try-On
+interface CachedTryOnStage1 {
+  imageGenerationPrompt: string;
+  tryOnAnalysis: {
+    silhouetteFitSummary: string;
+    colorHarmonyNotes: string;
+    proportionTips: string;
+    paletteSwatches: string[];
+    pieceNotes: Array<{ itemId: string; itemName: string; fitCue: string }>;
+    generatedAt: string;
+  };
+  cachedAt: number;
+}
+
+const tryOnStage1Cache = new Map<string, CachedTryOnStage1>();
+const STAGE1_CACHE_TTL_MS = 10 * 60 * 1000;
+
+const POLLINATIONS_IMAGE_ORIGIN = 'https://image.pollinations.ai/prompt/';
+const MAX_GENERATED_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB safety ceiling
+
+function sanitizeText(raw: unknown, maxLen: number): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function sanitizeImagePrompt(rawPrompt: string): string {
+  return rawPrompt
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/["<>]/g, '')
+    .trim()
+    .slice(0, 560);
+}
+
+async function renderFreeTryOnImage(
+  prompt: string,
+  seed: number
+): Promise<
+  | { ok: true; dataUrl: string; mimeType: string; byteLength: number }
+  | { ok: false; status: number; code: string; retryAfterSeconds?: number; message: string }
+> {
+  const cleanPrompt = sanitizeImagePrompt(prompt);
+  if (cleanPrompt.length < 12) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_PROMPT',
+      message: 'Could not prepare a valid outfit prompt for image generation.',
+    };
+  }
+
+  // Hardcoded verified origin prevents arbitrary outbound URL fetching
+  const url = `${POLLINATIONS_IMAGE_ORIGIN}${encodeURIComponent(
+    cleanPrompt
+  )}?width=768&height=1024&nologo=true&seed=${seed}`;
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 45000);
+
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        Accept: 'image/jpeg,image/png,image/webp',
+        'User-Agent': 'aistudio-build',
+      },
+    });
+
+    const rawContentType = (response.headers.get('content-type') || '').toLowerCase();
+
+    if (response.status === 402 || response.status === 429) {
+      const bodyText = await response.text().catch(() => '');
+      const retryMatch = bodyText.match(/retry after\s+(\d+)\s*s/i);
+      const retryHeader = Number(response.headers.get('retry-after') || 0);
+      const parsedSeconds = retryMatch
+        ? Number(retryMatch[1])
+        : Number.isFinite(retryHeader) && retryHeader > 0
+          ? retryHeader
+          : 45;
+      const retryAfterSeconds = Math.min(300, Math.max(5, Math.ceil(parsedSeconds)));
+      return {
+        ok: false,
+        status: 429,
+        code: 'IMAGE_COOLDOWN',
+        retryAfterSeconds,
+        message: `Free image generator is cooling down. Ready in ${retryAfterSeconds}s.`,
+      };
+    }
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: 502,
+        code: 'IMAGE_RENDER_FAILED',
+        message: 'The image generator could not complete this render right now. Please try again.',
+      };
+    }
+
+    const arrayBuffer = await response.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+    const detectedMime = detectImageMimeFromMagicBytes(buffer);
+    const headerMime = normalizeImageMime(rawContentType);
+    const finalMime = detectedMime || headerMime;
+
+    if (
+      !finalMime ||
+      !detectedMime ||
+      buffer.length < 4000 ||
+      buffer.length > MAX_GENERATED_IMAGE_BYTES
+    ) {
+      return {
+        ok: false,
+        status: 502,
+        code: 'IMAGE_RENDER_FAILED',
+        message: 'The generated image was incomplete or invalid. Please try again.',
+      };
+    }
+
+    return {
+      ok: true,
+      mimeType: finalMime,
+      byteLength: buffer.length,
+      dataUrl: `data:${finalMime};base64,${buffer.toString('base64')}`,
+    };
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      return {
+        ok: false,
+        status: 504,
+        code: 'IMAGE_TIMEOUT',
+        message: 'Image rendering took too long. Please retry in a moment.',
+      };
+    }
+    return {
+      ok: false,
+      status: 502,
+      code: 'IMAGE_RENDER_FAILED',
+      message: 'Could not reach the free image generator right now. Please try again.',
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+// AI Personal Virtual Try-On (Free Two-Stage Pipeline: Gemini Vision + Pollinations Render)
 app.post('/api/ai/try-on', async (req, res) => {
   try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
     const {
       userPhotoBase64,
       userMimeType = 'image/jpeg',
-      outfitTitle,
-      outfitDescription,
-      clothingDescriptions = [],
-    } = req.body;
+      garmentImages = [],
+      userProfileHints = {},
+      variationSeed,
+    } = body;
 
-    if (!userPhotoBase64) {
-      return res.status(400).json({ error: 'User photo is required for virtual try-on' });
+    const outfitTitle = sanitizeText(body.outfitTitle, 120) || 'Selected Outfit';
+    const outfitDescription = sanitizeText(body.outfitDescription, 400);
+    const occasion = sanitizeText(body.occasion, 80);
+    const aesthetic = sanitizeText(body.aesthetic, 80);
+    const clothingDescriptions = Array.isArray(body.clothingDescriptions)
+      ? body.clothingDescriptions
+          .map((d: unknown) => sanitizeText(d, 160))
+          .filter(Boolean)
+          .slice(0, 8)
+      : [];
+
+    if (!userPhotoBase64 || typeof userPhotoBase64 !== 'string') {
+      return res.status(400).json({
+        success: false,
+        code: 'MISSING_USER_PHOTO',
+        error: 'Please upload your full-body photograph before generating a try-on.',
+      });
     }
 
-    const cleanUserPhoto = userPhotoBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '');
+    const parsedUserPhoto = parseImageDataUrl(userPhotoBase64, String(userMimeType || 'image/jpeg'), {
+      strictFormat: true,
+    });
+    if (!parsedUserPhoto) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_USER_PHOTO',
+        error: 'Unsupported or oversized photo. Please upload a JPG, PNG, or WEBP image under 10 MB.',
+      });
+    }
 
-    const promptText = `High fashion virtual try-on portrait.
-Keep the exact person shown in the reference image: preserve their exact face, facial features, skin tone, hair color, and natural body proportions.
-Dress them in this specific coordinated outfit:
-${outfitTitle}: ${outfitDescription}
-Garments and styling details:
-${clothingDescriptions.join(', ')}
+    const validGarments = Array.isArray(garmentImages) ? garmentImages.slice(0, 5) : [];
+    const safeHints =
+      userProfileHints && typeof userProfileHints === 'object'
+        ? {
+            height: sanitizeText((userProfileHints as any).height, 40),
+            bodyType: sanitizeText((userProfileHints as any).bodyType, 40),
+            skinUndertone: sanitizeText((userProfileHints as any).skinUndertone, 40),
+          }
+        : { height: '', bodyType: '', skinUndertone: '' };
 
-The result must look like a high-end luxury editorial full-body fashion photograph of THIS EXACT PERSON wearing the selected outfit, naturally standing in an elegant sunlit Parisian apartment or architectural boutique, commercial fashion magazine quality, realistic fabric draping and natural studio lighting.`;
+    const cacheKey = crypto
+      .createHash('sha256')
+      .update(
+        JSON.stringify({
+          userSample: parsedUserPhoto.data.slice(0, 2048),
+          userLen: parsedUserPhoto.data.length,
+          outfitTitle,
+          occasion,
+          aesthetic,
+          garmentIds: validGarments.map(
+            (g: any) => `${sanitizeText(g?.id, 64)}:${typeof g?.imageBase64 === 'string' ? g.imageBase64.length : 0}`
+          ),
+          clothingDescriptions,
+        })
+      )
+      .digest('hex');
 
-    // Attempt virtual try-on image generation via Gemini image editing
-    try {
-      const imgResponse = await ai.models.generateContent({
-        model: 'gemini-3.1-flash-lite-image',
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                data: cleanUserPhoto,
-                mimeType: userMimeType,
-              },
-            },
-            {
-              text: promptText,
-            },
-          ],
-        },
-        config: {
-          imageConfig: {
-            aspectRatio: '3:4',
+    const now = Date.now();
+    let stage1 = tryOnStage1Cache.get(cacheKey);
+    if (stage1 && now - stage1.cachedAt > STAGE1_CACHE_TTL_MS) {
+      tryOnStage1Cache.delete(cacheKey);
+      stage1 = undefined;
+    }
+
+    const profileParts: string[] = [];
+    if (safeHints.bodyType) profileParts.push(`${safeHints.bodyType} body proportions`);
+    if (safeHints.skinUndertone) profileParts.push(`${safeHints.skinUndertone} skin undertone`);
+    if (safeHints.height) profileParts.push(`${safeHints.height} height`);
+    const profileDescriptor =
+      profileParts.length > 0 ? `a person with ${profileParts.join(', ')}` : 'a fashion model';
+
+    const garmentListText =
+      clothingDescriptions.length > 0 ? clothingDescriptions.join(', ') : outfitTitle;
+
+    const directPrompt = `Full-body 3:4 editorial portrait photograph of ${profileDescriptor} standing naturally head-to-toe in a relaxed pose, wearing ${outfitTitle} consisting strictly of ${garmentListText}, styled for ${occasion || 'everyday wear'} in ${aesthetic || 'clean modern'} aesthetic, natural soft daylight, realistic fabric textures and shadows, crisp facial detail, natural hands and realistic anatomy, minimalist sunlit neutral studio background`;
+
+    let stage1UsedVision = false;
+
+    if (!stage1) {
+      const parts: Array<{ inlineData: { data: string; mimeType: string } } | { text: string }> = [
+        {
+          inlineData: {
+            data: parsedUserPhoto.data,
+            mimeType: parsedUserPhoto.mimeType,
           },
         },
-      });
+      ];
 
-      let generatedImageUrl: string | null = null;
-      for (const part of imgResponse.candidates?.[0]?.content?.parts ?? []) {
-        if (part.inlineData?.data) {
-          const mime = part.inlineData.mimeType ?? 'image/jpeg';
-          generatedImageUrl = `data:${mime};base64,${part.inlineData.data}`;
-          break;
+      const attachedGarmentManifest: string[] = [];
+      for (const g of validGarments) {
+        const gId = sanitizeText(g?.id, 64);
+        const gName = sanitizeText(g?.name, 100);
+        const gCat = sanitizeText(g?.category, 40);
+        const gSub = sanitizeText(g?.subcategory, 60);
+        const gColor = sanitizeText(g?.primaryColor, 40);
+        const gMaterial = sanitizeText(g?.material, 60);
+        const parsedGarment = parseImageDataUrl(g?.imageBase64, 'image/jpeg', { strictFormat: true });
+
+        if (parsedGarment) {
+          parts.push({
+            inlineData: {
+              data: parsedGarment.data,
+              mimeType: parsedGarment.mimeType,
+            },
+          });
+          attachedGarmentManifest.push(
+            `- ID: "${gId}" | ${gName} (${gCat}${gSub ? ` / ${gSub}` : ''}, ${gColor || 'as photographed'}${gMaterial ? `, ${gMaterial}` : ''}) [photo attached]`
+          );
+        } else if (gId && gName) {
+          attachedGarmentManifest.push(
+            `- ID: "${gId}" | ${gName} (${gCat}${gSub ? ` / ${gSub}` : ''}, ${gColor || 'neutral'}) [text only]`
+          );
         }
       }
 
-      if (generatedImageUrl) {
-        return res.json({
-          success: true,
-          tryOnImageUrl: generatedImageUrl,
-          method: 'ai_rendered',
-        });
+      const promptText = `You are a luxury fashion director and visual stylist preparing a virtual try-on portrait and personalized fitting consultation.
+The FIRST image is the user's real full-body reference photograph.
+Every subsequent attached image is one of the user's actual uploaded wardrobe pieces selected for this outfit.
+
+Outfit: "${outfitTitle}"
+Occasion: ${occasion || 'General wear'}
+Aesthetic: ${aesthetic || 'Personal chic'}
+Styling Context: ${outfitDescription || 'Coordinated outfit from uploaded wardrobe'}
+Selected Garments:
+${attachedGarmentManifest.length > 0 ? attachedGarmentManifest.join('\n') : garmentListText}
+
+STRICT ACCURACY RULES:
+- Base EVERY visual detail ONLY on what is visibly present in the uploaded user photograph and the attached garment photographs.
+- Do NOT invent logos, prints, extra outerwear, extra accessories, or clothing details that cannot be identified from the provided images or garment manifest.
+
+Return structured JSON with:
+1. imageGenerationPrompt: A single cohesive 70-to-95-word full-body 3:4 portrait photography prompt depicting THIS EXACT PERSON from image 1 (accurately describing their visible facial appearance, apparent gender presentation, age range, skin tone, hair color/length/style, body proportions, and natural relaxed standing posture) wearing EVERY EXACT GARMENT from the attached clothing photos (accurately describing each garment's category, exact color shade, visible pattern, fabric texture, neckline, sleeve length, cut, hemline, footwear, bag, and jewellery). End with: "full-body head-to-toe 3:4 portrait photograph, natural soft daylight, realistic shadows and fabric drape, sharp natural facial features, realistic hands and proportions, minimalist sunlit neutral studio".
+2. silhouetteFitSummary: 2 concise sentences grounded in image 1 and the selected garments explaining how this combination fits and balances the person's visible silhouette and posture.
+3. colorHarmonyNotes: 2 concise sentences explaining how the actual visible garment colors harmonize with the person's visible skin tone and hair color.
+4. proportionTips: 2 practical, specific drape/styling adjustments for wearing these exact pieces together (e.g., tucking, cuffing, hem break, or layering balance).
+5. paletteSwatches: 4 accurate 6-digit hex color strings (e.g. "#EAE3D9") sampled from the visible garment colors.
+6. pieceNotes: One entry per garment listed above, using the exact garment ID as itemId, its name as itemName, and a crisp 1-sentence fitCue grounded in that actual piece's cut, fabric, and color.`;
+
+      parts.push({ text: promptText });
+
+      const visionModels: Array<{ name: string; useLowThinking: boolean }> = [
+        { name: ACTIVE_TEXT_VISION_MODEL, useLowThinking: true },
+        { name: 'gemini-3.1-flash-lite', useLowThinking: false },
+      ];
+      let visionResponse: any = null;
+
+      for (const modelSpec of visionModels) {
+        try {
+          visionResponse = await generateWithRetry(
+            () =>
+              ai.models.generateContent({
+                model: modelSpec.name,
+                contents: { parts },
+                config: {
+                  ...(modelSpec.useLowThinking
+                    ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                    : {}),
+                  responseMimeType: 'application/json',
+                  responseSchema: {
+                    type: Type.OBJECT,
+                    properties: {
+                      imageGenerationPrompt: { type: Type.STRING },
+                      silhouetteFitSummary: { type: Type.STRING },
+                      colorHarmonyNotes: { type: Type.STRING },
+                      proportionTips: { type: Type.STRING },
+                      paletteSwatches: {
+                        type: Type.ARRAY,
+                        items: { type: Type.STRING },
+                      },
+                      pieceNotes: {
+                        type: Type.ARRAY,
+                        items: {
+                          type: Type.OBJECT,
+                          properties: {
+                            itemId: { type: Type.STRING },
+                            itemName: { type: Type.STRING },
+                            fitCue: { type: Type.STRING },
+                          },
+                          required: ['itemId', 'itemName', 'fitCue'],
+                        },
+                      },
+                    },
+                    required: [
+                      'imageGenerationPrompt',
+                      'silhouetteFitSummary',
+                      'colorHarmonyNotes',
+                      'proportionTips',
+                      'paletteSwatches',
+                      'pieceNotes',
+                    ],
+                  },
+                },
+              }),
+            1
+          );
+          break;
+        } catch (visionErr: any) {
+          const vStatus = Number(visionErr?.status || visionErr?.code || 0);
+          const vMsg = String(visionErr?.message || '');
+          // Only fall through to next model / direct image render on temporary 503 / 429 overload
+          if (vStatus === 503 || vStatus === 429 || vMsg.includes('UNAVAILABLE')) {
+            continue;
+          }
+          throw visionErr;
+        }
       }
-    } catch (tryOnError) {
-      console.warn('Gemini image try-on model fallback:', tryOnError);
+
+      if (visionResponse?.text) {
+        stage1UsedVision = true;
+        const parsed = JSON.parse(visionResponse.text || '{}');
+        const cleanSwatches = Array.isArray(parsed.paletteSwatches)
+          ? parsed.paletteSwatches
+              .filter(
+                (hex: unknown): hex is string =>
+                  typeof hex === 'string' && /^#[0-9A-Fa-f]{6}$/.test(hex.trim())
+              )
+              .slice(0, 4)
+          : [];
+
+        stage1 = {
+          imageGenerationPrompt:
+            typeof parsed.imageGenerationPrompt === 'string' &&
+            parsed.imageGenerationPrompt.trim().length > 20
+              ? parsed.imageGenerationPrompt.trim()
+              : directPrompt,
+          tryOnAnalysis: {
+            silhouetteFitSummary: sanitizeText(parsed.silhouetteFitSummary, 400),
+            colorHarmonyNotes: sanitizeText(parsed.colorHarmonyNotes, 400),
+            proportionTips: sanitizeText(parsed.proportionTips, 400),
+            paletteSwatches:
+              cleanSwatches.length > 0 ? cleanSwatches : ['#EAE3D9', '#C8A876', '#4A4238', '#24211E'],
+            pieceNotes: Array.isArray(parsed.pieceNotes)
+              ? parsed.pieceNotes
+                  .map((p: any) => ({
+                    itemId: sanitizeText(p?.itemId, 64),
+                    itemName: sanitizeText(p?.itemName, 100),
+                    fitCue: sanitizeText(p?.fitCue, 240),
+                  }))
+                  .filter((p: any) => p.itemId && p.fitCue)
+              : [],
+            generatedAt: new Date().toISOString(),
+          },
+          cachedAt: now,
+        };
+
+        if (tryOnStage1Cache.size > 30) {
+          const oldestKey = tryOnStage1Cache.keys().next().value;
+          if (oldestKey) tryOnStage1Cache.delete(oldestKey);
+        }
+        tryOnStage1Cache.set(cacheKey, stage1);
+      }
+    } else {
+      stage1UsedVision = true;
     }
 
-    // Fallback: If image generation model requires paid tier or is unavailable,
-    // return status indicating client can show high-fidelity side-by-side mannequin visualization
-    res.json({
+    const finalPrompt = stage1?.imageGenerationPrompt || directPrompt;
+    const seed =
+      typeof variationSeed === 'number' && Number.isFinite(variationSeed)
+        ? Math.abs(Math.floor(variationSeed))
+        : Math.floor(Math.random() * 1_000_000) + 1;
+
+    const rendered = await renderFreeTryOnImage(finalPrompt, seed);
+
+    if (!rendered.ok) {
+      return res.status(rendered.status).json({
+        success: false,
+        code: rendered.code,
+        error: rendered.message,
+        retryAfterSeconds: rendered.retryAfterSeconds,
+        tryOnImageUrl: null,
+        tryOnAnalysis: stage1?.tryOnAnalysis || null,
+        visionUsed: stage1UsedVision,
+      });
+    }
+
+    return res.json({
       success: true,
-      tryOnImageUrl: null,
-      method: 'composite_preview',
-      message: 'Visual outfit moodboard rendered with your body proportions and color harmony.',
+      method: stage1UsedVision ? 'ai_tryon_rendered' : 'ai_tryon_rendered_direct',
+      visionUsed: stage1UsedVision,
+      mimeType: rendered.mimeType,
+      tryOnImageUrl: rendered.dataUrl,
+      tryOnAnalysis: stage1?.tryOnAnalysis || null,
     });
   } catch (error: any) {
-    console.error('Virtual try-on error:', error);
-    res.status(500).json({ error: error.message || 'Failed to generate try-on' });
+    return sendGeminiError(res, error, 'Unable to generate virtual try-on right now.');
   }
 });
 

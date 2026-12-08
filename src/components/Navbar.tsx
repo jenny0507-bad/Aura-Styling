@@ -36,17 +36,17 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="sticky top-0 z-40 bg-[var(--aura-header-bg)] backdrop-blur-md border-b border-[var(--aura-border)] transition-all">
       {/* 3-Zone Top Bar Contract */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-18 flex items-center justify-between gap-8">
+      <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-3 sm:gap-8">
         {/* Zone 1: Brand Wordmark */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             onClick={() => setActiveTab('home')}
-            className="group text-left cursor-pointer transition-transform hover:scale-[1.01]"
+            className="group text-left cursor-pointer transition-transform hover:scale-[1.01] truncate"
           >
-            <span className="font-editorial text-2xl sm:text-3xl tracking-widest text-[var(--aura-text-primary)] font-medium block">
+            <span className="font-editorial text-xl sm:text-3xl tracking-widest text-[var(--aura-text-primary)] font-medium block leading-none">
               A U R A
             </span>
-            <span className="text-[10px] uppercase tracking-[0.25em] text-[var(--aura-text-faint)] -mt-1 block font-sans">
+            <span className="text-[9px] sm:text-[10px] uppercase tracking-[0.18em] sm:tracking-[0.25em] text-[var(--aura-text-faint)] mt-0.5 block font-sans truncate">
               Personal AI Wardrobe & Stylist
             </span>
           </button>
@@ -76,19 +76,20 @@ export const Navbar: React.FC<NavbarProps> = ({
         </nav>
 
         {/* Zone 3: 1 Primary Action */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <button
             onClick={onOpenUpload}
-            className="flex items-center gap-2 px-4 py-2 text-xs font-medium tracking-wider uppercase text-[var(--aura-btn-primary-text)] bg-[var(--aura-btn-primary)] hover:bg-[var(--aura-btn-primary-hover)] rounded-full transition-all shadow-sm hover:shadow active:scale-[0.98] cursor-pointer"
+            className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-medium tracking-wider uppercase text-[var(--aura-btn-primary-text)] bg-[var(--aura-btn-primary)] hover:bg-[var(--aura-btn-primary-hover)] rounded-full transition-all shadow-sm hover:shadow active:scale-[0.98] cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Upload Clothes</span>
+            <span>Upload</span>
+            <span className="hidden sm:inline">Clothes</span>
           </button>
         </div>
       </div>
 
       {/* Subnav for Tablet and Mobile viewports */}
-      <div className="lg:hidden border-t border-[var(--aura-border)]/60 px-4 py-2 overflow-x-auto no-scrollbar flex items-center gap-2">
+      <div className="lg:hidden border-t border-[var(--aura-border)]/60 px-3 sm:px-4 py-2 overflow-x-auto no-scrollbar flex items-center gap-1.5 sm:gap-2 snap-x">
         {navItems.map((item) => {
           const isActive = activeTab === item.id;
           const Icon = item.icon;
@@ -96,7 +97,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               key={item.id}
               onClick={() => setActiveTab(item.id)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-full whitespace-nowrap transition-colors cursor-pointer ${
+              className={`snap-start flex items-center gap-1.5 px-3 py-1.5 text-[11px] sm:text-xs rounded-full whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
                 isActive
                   ? 'bg-[var(--aura-btn-primary)] text-[var(--aura-btn-primary-text)] font-medium'
                   : 'text-[var(--aura-text-muted)] bg-[var(--aura-surface-chip)] hover:text-[var(--aura-text-strong)]'

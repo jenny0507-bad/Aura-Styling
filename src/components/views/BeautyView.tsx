@@ -131,7 +131,7 @@ export const BeautyView: React.FC<BeautyViewProps> = ({
         <div className="text-xs uppercase tracking-widest text-[var(--aura-text-faint)] mb-1 font-medium">
           Personal Beauty & Aesthetic Consultation
         </div>
-        <h1 className="font-editorial text-4xl font-semibold text-[var(--aura-text-primary)]">
+        <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-[var(--aura-text-primary)]">
           Beauty, Makeup & Hair Studio
         </h1>
         <p className="text-xs text-[var(--aura-text-subtle)] mt-1 max-w-2xl">
@@ -148,7 +148,7 @@ export const BeautyView: React.FC<BeautyViewProps> = ({
               <span className="text-xs uppercase tracking-widest text-[var(--aura-accent)] font-semibold">
                 Tailored to Your Outfits
               </span>
-              <h2 className="font-editorial text-3xl font-semibold text-[var(--aura-text-primary)]">
+              <h2 className="font-editorial text-2xl sm:text-3xl font-semibold text-[var(--aura-text-primary)]">
                 Beauty Recipes for Your Saved Looks
               </h2>
             </div>
@@ -156,7 +156,7 @@ export const BeautyView: React.FC<BeautyViewProps> = ({
             <select
               value={activeSavedLook.id}
               onChange={(e) => setSelectedLookId(e.target.value)}
-              className="text-xs px-3 py-2 bg-[var(--aura-surface)] border border-[var(--aura-border-strong)] rounded-full text-[var(--aura-text-primary)] cursor-pointer focus:outline-none"
+              className="w-full sm:w-auto max-w-full text-xs px-3 py-2 bg-[var(--aura-surface)] border border-[var(--aura-border-strong)] rounded-full text-[var(--aura-text-primary)] cursor-pointer focus:outline-none"
             >
               {looks.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -166,7 +166,7 @@ export const BeautyView: React.FC<BeautyViewProps> = ({
             </select>
           </div>
 
-          <div className="bg-[var(--aura-surface)] rounded-3xl p-6 sm:p-8 border border-[var(--aura-border)] shadow-xs space-y-5">
+          <div className="bg-[var(--aura-surface)] rounded-3xl p-4 sm:p-8 border border-[var(--aura-border)] shadow-xs space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--aura-border-light)] pb-4">
               <div>
                 <span className="text-[11px] uppercase tracking-wider text-[var(--aura-text-faint)] font-medium">
@@ -278,7 +278,7 @@ export const BeautyView: React.FC<BeautyViewProps> = ({
         </div>
 
         {/* Selected Makeup Deep Dive Card */}
-        <div className="bg-[var(--aura-surface)] rounded-3xl p-6 sm:p-8 border border-[var(--aura-border)] shadow-xs grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="bg-[var(--aura-surface)] rounded-3xl p-4 sm:p-8 border border-[var(--aura-border)] shadow-xs grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
           <div className="lg:col-span-7 space-y-4">
             <div className="flex items-center gap-2 text-xs text-[var(--aura-text-faint)] uppercase tracking-wider font-semibold">
               <span>Best for: {selectedMakeup.occasion}</span>

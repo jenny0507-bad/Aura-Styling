@@ -65,7 +65,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSav
         body: JSON.stringify({ imageBase64: base64, mimeType }),
       });
       const data = await response.json();
-      if (data.analysis) {
+      if (response.ok && data.analysis) {
         const a = data.analysis;
         setName(a.title || '');
         if (a.category && CATEGORIES.some((c) => c.id === a.category)) {
@@ -79,10 +79,14 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSav
         setMaterial(a.material || '');
         setStylingTips(a.stylingTips || '');
       } else {
-        setAnalysisNote('Photo attached. Enter item details below to save.');
+        setAnalysisNote(
+          data.error
+            ? `${data.error} You can still enter item details manually below.`
+            : 'Photo attached. Enter item details below to save.'
+        );
       }
     } catch {
-      setAnalysisNote('Photo attached. Enter item details below to save.');
+      setAnalysisNote('Could not reach auto-categorizer. Enter item details below to save.');
     } finally {
       setIsAnalyzing(false);
     }
@@ -130,28 +134,28 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSav
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-3xl bg-[var(--aura-canvas)] rounded-2xl shadow-2xl border border-[var(--aura-border)] overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="relative w-full max-w-3xl bg-[var(--aura-canvas)] rounded-t-2xl sm:rounded-2xl shadow-2xl border border-[var(--aura-border)] overflow-hidden flex flex-col max-h-[92vh] sm:max-h-[90vh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--aura-border)] bg-[var(--aura-surface)]">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[var(--aura-border)] bg-[var(--aura-surface)]">
           <div>
-            <h2 className="font-editorial text-2xl text-[var(--aura-text-primary)] font-semibold">
+            <h2 className="font-editorial text-xl sm:text-2xl text-[var(--aura-text-primary)] font-semibold">
               Add to Digital Wardrobe
             </h2>
-            <p className="text-xs text-[var(--aura-text-subtle)] mt-0.5">
+            <p className="text-[11px] sm:text-xs text-[var(--aura-text-subtle)] mt-0.5">
               Upload clothes, jewellery, footwear, or accessories. AI will auto-categorize.
             </p>
           </div>
           <button
             onClick={onClose}
-            className="p-2 text-[var(--aura-text-subtle)] hover:text-[var(--aura-text-primary)] rounded-full hover:bg-[var(--aura-surface-alt)] transition-colors cursor-pointer"
+            className="p-2 text-[var(--aura-text-subtle)] hover:text-[var(--aura-text-primary)] rounded-full hover:bg-[var(--aura-surface-alt)] transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Content body */}
-        <form onSubmit={handleSubmit} className="overflow-y-auto p-6 space-y-6">
+        <form onSubmit={handleSubmit} className="overflow-y-auto p-4 sm:p-6 space-y-5 sm:space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
             {/* Image Upload Box */}
             <div className="space-y-3">

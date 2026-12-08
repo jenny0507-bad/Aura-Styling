@@ -181,6 +181,23 @@ export function useWardrobe() {
     });
   }, []);
 
+  const moveScheduledOutfit = useCallback((fromDay: string, toDay: string) => {
+    if (fromDay === toDay) return;
+    setPlanner((prev) => {
+      const sourceLookId = prev[fromDay];
+      if (!sourceLookId) return prev;
+      const targetLookId = prev[toDay];
+      const next = { ...prev };
+      next[toDay] = sourceLookId;
+      if (targetLookId) {
+        next[fromDay] = targetLookId;
+      } else {
+        delete next[fromDay];
+      }
+      return next;
+    });
+  }, []);
+
   const updateProfile = useCallback((updated: Partial<UserProfile>) => {
     setProfile((prev) => ({ ...prev, ...updated }));
   }, []);
@@ -209,6 +226,7 @@ export function useWardrobe() {
     toggleLookFavorite,
     scheduleOutfit,
     unscheduleOutfit,
+    moveScheduledOutfit,
     updateProfile,
     clearAllData,
   };

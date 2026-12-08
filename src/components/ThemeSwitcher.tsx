@@ -27,7 +27,7 @@ export const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({
   if (variant === 'inline') {
     return (
       <div
-        className="inline-flex items-center gap-1 p-1 rounded-full border border-[var(--aura-border)] bg-[var(--aura-surface-alt)]"
+        className="grid grid-cols-4 sm:inline-flex items-center gap-1 p-1 rounded-full border border-[var(--aura-border)] bg-[var(--aura-surface-alt)] w-full sm:w-auto"
         role="group"
         aria-label="Appearance mode"
       >
@@ -39,14 +39,14 @@ export const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({
               key={m.id}
               type="button"
               onClick={() => onChangeMode(m.id)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                 active
                   ? 'bg-[var(--aura-btn-primary)] text-[var(--aura-btn-primary-text)] shadow-xs'
                   : 'text-[var(--aura-text-muted)] hover:text-[var(--aura-text-primary)]'
               }`}
               aria-pressed={active}
             >
-              <Icon className="w-3.5 h-3.5" />
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{m.label}</span>
             </button>
           );
@@ -56,7 +56,7 @@ export const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({
   }
 
   return (
-    <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2">
+    <div className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-40 flex flex-col items-end gap-2">
       {isOpen && (
         <div
           className="p-1.5 rounded-2xl border border-[var(--aura-border)] bg-[var(--aura-surface)] shadow-xl flex flex-col gap-1 min-w-[140px]"

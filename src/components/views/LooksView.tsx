@@ -9,6 +9,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { Outfit, WardrobeItem } from '../../types/wardrobe';
+import { getWeekDates } from '../../utils/weather';
 
 interface LooksViewProps {
   looks: Outfit[];
@@ -50,7 +51,7 @@ export const LooksView: React.FC<LooksViewProps> = ({
           <div className="text-xs uppercase tracking-widest text-[var(--aura-text-faint)] mb-1 font-medium">
             Personal Lookbook & Moodboards
           </div>
-          <h1 className="font-editorial text-4xl font-semibold text-[var(--aura-text-primary)]">
+          <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-[var(--aura-text-primary)]">
             My Saved Looks
           </h1>
           <p className="text-xs text-[var(--aura-text-subtle)] mt-1 max-w-xl">
@@ -60,11 +61,11 @@ export const LooksView: React.FC<LooksViewProps> = ({
 
         {/* Filters (only relevant when user has saved looks) */}
         {looks.length > 0 && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             <select
               value={filterOccasion}
               onChange={(e) => setFilterOccasion(e.target.value)}
-              className="text-xs px-3 py-2 bg-[var(--aura-surface)] border border-[var(--aura-border-strong)] rounded-full text-[var(--aura-text-primary)] cursor-pointer focus:outline-none"
+              className="flex-1 sm:flex-none text-xs px-3 py-2 bg-[var(--aura-surface)] border border-[var(--aura-border-strong)] rounded-full text-[var(--aura-text-primary)] cursor-pointer focus:outline-none"
             >
               <option value="all">All Occasions</option>
               {occasions.map((o) => (
@@ -76,7 +77,7 @@ export const LooksView: React.FC<LooksViewProps> = ({
 
             <button
               onClick={() => setFilterFavoriteOnly(!filterFavoriteOnly)}
-              className={`flex items-center gap-1.5 px-3 py-2 text-xs rounded-full border transition-colors cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3.5 py-2 text-xs rounded-full border transition-colors cursor-pointer shrink-0 ${
                 filterFavoriteOnly
                   ? 'bg-[#A86146] text-white border-[#A86146]'
                   : 'bg-[var(--aura-surface)] text-[var(--aura-text-secondary)] border-[var(--aura-border-strong)]'
@@ -274,33 +275,29 @@ export const LooksView: React.FC<LooksViewProps> = ({
 
       {/* Schedule Outfit Modal */}
       {scheduleModalOutfit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="w-full max-w-sm bg-[var(--aura-surface)] rounded-2xl p-6 shadow-xl border border-[var(--aura-border)] space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-xs">
+          <div className="w-full max-w-sm bg-[var(--aura-surface)] rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 shadow-xl border border-[var(--aura-border)] space-y-4">
             <h3 className="font-editorial text-xl font-semibold text-[var(--aura-text-primary)]">
-              Schedule for Upcoming Day
+              Schedule in Weekly Calendar
             </h3>
             <p className="text-xs text-[var(--aura-text-subtle)]">
-              Select which day you want to wear "{scheduleModalOutfit.title}".
+              Select which day this week to wear "{scheduleModalOutfit.title}".
             </p>
             <div className="grid grid-cols-2 gap-2 pt-2">
-              {[
-                'Monday',
-                'Tuesday',
-                'Wednesday',
-                'Thursday',
-                'Friday',
-                'Saturday',
-                'Sunday',
-              ].map((day) => (
+              {getWeekDates(0).map((d) => (
                 <button
-                  key={day}
+                  key={d.dateKey}
                   onClick={() => {
-                    onScheduleLook(day, scheduleModalOutfit.id);
+                    onScheduleLook(d.dateKey, scheduleModalOutfit.id);
                     setScheduleModalOutfit(null);
                   }}
-                  className="p-2 text-xs rounded-lg border border-[var(--aura-border-strong)] hover:bg-[var(--aura-btn-primary)] hover:text-[var(--aura-btn-primary-text)] transition-colors cursor-pointer text-[var(--aura-text-body)] font-medium"
+                  className="p-2.5 text-left rounded-xl border border-[var(--aura-border-strong)] hover:bg-[var(--aura-btn-primary)] hover:text-[var(--aura-btn-primary-text)] transition-colors cursor-pointer text-[var(--aura-text-body)]"
                 >
-                  {day}
+                  <span className="text-xs font-semibold block">{d.weekday}</span>
+                  <span className="text-[10px] opacity-75">
+                    {d.monthShort} {d.dayNumber}
+                    {d.isToday ? ' · Today' : ''}
+                  </span>
                 </button>
               ))}
             </div>

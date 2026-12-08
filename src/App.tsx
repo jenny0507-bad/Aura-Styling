@@ -20,6 +20,8 @@ export default function App() {
   const [selectedOutfitForTryOn, setSelectedOutfitForTryOn] = useState<Outfit | null>(null);
   const [stylistInitialPrioritizeUnused, setStylistInitialPrioritizeUnused] = useState(false);
   const [stylistInitialAesthetic, setStylistInitialAesthetic] = useState<AestheticType | null>(null);
+  const [stylistInitialWeather, setStylistInitialWeather] = useState<string | null>(null);
+  const [stylistTargetDateKey, setStylistTargetDateKey] = useState<string | null>(null);
 
   const { themeMode, setThemeMode } = useTheme();
 
@@ -39,6 +41,7 @@ export default function App() {
     toggleLookFavorite,
     scheduleOutfit,
     unscheduleOutfit,
+    moveScheduledOutfit,
     updateProfile,
     clearAllData,
   } = useWardrobe();
@@ -51,12 +54,27 @@ export default function App() {
   const handleStyleUnused = () => {
     setStylistInitialPrioritizeUnused(true);
     setStylistInitialAesthetic(null);
+    setStylistInitialWeather(null);
+    setStylistTargetDateKey(null);
     setActiveTab('stylist');
   };
 
   const handleSelectAesthetic = (aesthetic: AestheticType) => {
     setStylistInitialAesthetic(aesthetic);
     setStylistInitialPrioritizeUnused(false);
+    setStylistInitialWeather(null);
+    setStylistTargetDateKey(null);
+    setActiveTab('stylist');
+  };
+
+  const handleNavigateToStylistFromPlanner = (options?: {
+    weather?: string;
+    targetDateKey?: string;
+  }) => {
+    setStylistInitialPrioritizeUnused(false);
+    setStylistInitialAesthetic(null);
+    setStylistInitialWeather(options?.weather || null);
+    setStylistTargetDateKey(options?.targetDateKey || null);
     setActiveTab('stylist');
   };
 
@@ -68,6 +86,8 @@ export default function App() {
     if (tab !== 'stylist') {
       setStylistInitialPrioritizeUnused(false);
       setStylistInitialAesthetic(null);
+      setStylistInitialWeather(null);
+      setStylistTargetDateKey(null);
     }
     setActiveTab(tab);
   };
@@ -82,7 +102,7 @@ export default function App() {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 lg:px-8 pt-5 sm:pt-8">
         {activeTab === 'home' && (
           <HomeView
             items={items}
@@ -119,6 +139,8 @@ export default function App() {
             savedLooks={looks}
             initialPrioritizeUnused={stylistInitialPrioritizeUnused}
             initialAesthetic={stylistInitialAesthetic}
+            initialWeather={stylistInitialWeather}
+            targetScheduleDateKey={stylistTargetDateKey}
           />
         )}
 
@@ -164,9 +186,10 @@ export default function App() {
             wardrobe={items}
             onScheduleOutfit={scheduleOutfit}
             onUnscheduleOutfit={unscheduleOutfit}
+            onMoveScheduledOutfit={moveScheduledOutfit}
             onLogOutfitWorn={logOutfitWorn}
             onSelectForTryOn={handleSelectOutfitForTryOn}
-            onNavigateToStylist={() => handleTabChange('stylist')}
+            onNavigateToStylist={handleNavigateToStylistFromPlanner}
           />
         )}
 
@@ -196,7 +219,7 @@ export default function App() {
       />
 
       {/* Luxury Editorial Footer */}
-      <footer className="border-t border-[var(--aura-border)] bg-[var(--aura-surface-alt)] py-10 mt-16 text-xs text-[var(--aura-text-subtle)] transition-colors duration-200">
+      <footer className="border-t border-[var(--aura-border)] bg-[var(--aura-surface-alt)] pt-10 pb-24 sm:py-10 mt-12 sm:mt-16 text-xs text-[var(--aura-text-subtle)] transition-colors duration-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <span className="font-editorial text-lg tracking-widest text-[var(--aura-text-primary)] font-medium">
@@ -206,7 +229,7 @@ export default function App() {
             <span>Personal Digital Wardrobe & AI Stylist</span>
           </div>
 
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6">
             <button
               onClick={() => handleTabChange('wardrobe')}
               className="hover:text-[var(--aura-text-primary)] transition-colors cursor-pointer"

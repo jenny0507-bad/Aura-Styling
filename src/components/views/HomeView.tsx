@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { WardrobeItem, Outfit, AestheticType } from '../../types/wardrobe';
 import { TabType } from '../Navbar';
+import { toIsoDateKey } from '../../utils/weather';
 
 interface HomeViewProps {
   items: WardrobeItem[];
@@ -48,8 +49,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [loggedToday, setLoggedToday] = useState(false);
 
   const unusedItems = items.filter((i) => (i.timesWorn || 0) === 0);
-  const todayWeekday = WEEKDAYS[new Date().getDay()];
-  const scheduledLookId = planner[todayWeekday];
+  const now = new Date();
+  const todayWeekday = WEEKDAYS[now.getDay()];
+  const todayDateKey = toIsoDateKey(now);
+  const scheduledLookId = planner[todayDateKey] || planner[todayWeekday];
   const todayLook =
     (scheduledLookId && looks.find((l) => l.id === scheduledLookId)) ||
     looks[0] ||
@@ -72,33 +75,33 @@ export const HomeView: React.FC<HomeViewProps> = ({
   };
 
   return (
-    <div className="space-y-12 pb-16 animate-in fade-in duration-300">
+    <div className="space-y-8 sm:space-y-12 pb-16 animate-in fade-in duration-300">
       {/* Editorial Hero Showcase */}
       <section className="relative rounded-3xl overflow-hidden bg-[#24211E] text-[#FAF8F5] shadow-lg">
-        <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch min-h-[440px]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch lg:min-h-[440px]">
           {/* Left Text Column */}
-          <div className="lg:col-span-7 p-8 sm:p-12 xl:p-16 flex flex-col justify-between z-10">
+          <div className="lg:col-span-7 p-6 sm:p-10 lg:p-12 xl:p-16 flex flex-col justify-between z-10">
             <div>
-              <div className="flex items-center gap-2 text-xs uppercase tracking-[0.25em] text-[#C8A876] font-medium mb-4">
+              <div className="flex items-center gap-2 text-[10px] sm:text-xs uppercase tracking-[0.2em] sm:tracking-[0.25em] text-[#C8A876] font-medium mb-3 sm:mb-4">
                 <span>Personal Digital Wardrobe</span>
                 <span aria-hidden="true">·</span>
                 <span>AI Styling Studio</span>
               </div>
-              <h1 className="font-editorial text-4xl sm:text-5xl lg:text-6xl font-normal leading-[1.08] tracking-tight text-[#FAF8F5] mb-6 text-balance">
+              <h1 className="font-editorial text-3xl sm:text-5xl lg:text-6xl font-normal leading-[1.08] tracking-tight text-[#FAF8F5] mb-4 sm:mb-6 text-balance">
                 Style more with what you already own.
               </h1>
-              <p className="text-sm sm:text-base text-[#D4CCC2] font-light max-w-xl leading-relaxed mb-8">
+              <p className="text-xs sm:text-base text-[#D4CCC2] font-light max-w-xl leading-relaxed mb-6 sm:mb-8">
                 Upload your own clothes, jewellery, footwear, and accessories. Aura organizes your
                 closet and composes personalized outfits for college, office, parties, and date
                 nights—with realistic virtual try-on previews.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 pt-4 border-t border-white/10">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4 pt-4 border-t border-white/10">
               {items.length === 0 ? (
                 <button
                   onClick={onOpenUpload}
-                  className="flex items-center gap-2 px-6 py-3 rounded-full bg-[#EFE9DF] text-[#1A1816] text-xs uppercase tracking-widest font-semibold hover:bg-white transition-all shadow cursor-pointer"
+                  className="flex items-center justify-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-full bg-[#EFE9DF] text-[#1A1816] text-xs uppercase tracking-widest font-semibold hover:bg-white transition-all shadow cursor-pointer w-full sm:w-auto"
                 >
                   <Plus className="w-4 h-4 text-[#C8A876]" />
                   <span>Upload Your First Item</span>
@@ -106,7 +109,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               ) : (
                 <button
                   onClick={() => onNavigate('stylist')}
-                  className="flex items-center gap-2 px-6 py-3 rounded-full bg-[#EFE9DF] text-[#1A1816] text-xs uppercase tracking-widest font-semibold hover:bg-white transition-all shadow cursor-pointer"
+                  className="flex items-center justify-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-full bg-[#EFE9DF] text-[#1A1816] text-xs uppercase tracking-widest font-semibold hover:bg-white transition-all shadow cursor-pointer w-full sm:w-auto"
                 >
                   <Sparkles className="w-4 h-4 text-[#C8A876]" />
                   <span>Generate Occasion Outfit</span>
@@ -115,7 +118,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
               <button
                 onClick={() => onNavigate('wardrobe')}
-                className="flex items-center gap-2 px-6 py-3 rounded-full border border-white/20 text-[#FAF8F5] text-xs uppercase tracking-widest font-medium hover:bg-white/10 transition-all cursor-pointer"
+                className="flex items-center justify-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-full border border-white/20 text-[#FAF8F5] text-xs uppercase tracking-widest font-medium hover:bg-white/10 transition-all cursor-pointer w-full sm:w-auto"
               >
                 <span>Browse Wardrobe</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -124,7 +127,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           {/* Right Image Column */}
-          <div className="lg:col-span-5 relative min-h-[280px] lg:min-h-full">
+          <div className="lg:col-span-5 relative h-52 sm:h-64 lg:h-auto lg:min-h-full">
             <img
               src="/src/assets/images/fashion_editorial_hero_1794385431993.jpg"
               alt="Editorial fashion flat lay"
@@ -132,7 +135,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               className="absolute inset-0 w-full h-full object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-t lg:bg-gradient-to-r from-[#24211E] via-transparent to-transparent opacity-80 lg:opacity-60" />
-            <div className="absolute bottom-6 right-6 hidden sm:block bg-black/40 backdrop-blur-md px-4 py-2 rounded-xl text-white text-xs border border-white/10">
+            <div className="absolute bottom-4 right-4 sm:bottom-6 sm:right-6 hidden sm:block bg-black/40 backdrop-blur-md px-4 py-2 rounded-xl text-white text-xs border border-white/10">
               <span className="font-editorial italic text-sm">Editorial Capsule</span> · Curated From Your Closet
             </div>
           </div>
@@ -140,25 +143,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* Two-Column Feature: Curated For Today + Style My Unused Clothes */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
         {/* Left: Curated Outfit For Today */}
-        <div className="lg:col-span-7 bg-[var(--aura-surface)] rounded-3xl p-6 sm:p-8 border border-[var(--aura-border)] shadow-sm space-y-6">
+        <div className="lg:col-span-7 bg-[var(--aura-surface)] rounded-3xl p-5 sm:p-8 border border-[var(--aura-border)] shadow-sm space-y-5 sm:space-y-6">
           {todayLook ? (
             <>
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
                   <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-[var(--aura-text-faint)] mb-1">
                     <span>{scheduledLookId ? `Planned for ${todayWeekday}` : 'Latest Saved Look'}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{todayLook.occasion}</span>
+                    <span className="truncate">{todayLook.occasion}</span>
                   </div>
-                  <h2 className="font-editorial text-2xl sm:text-3xl font-semibold text-[var(--aura-text-primary)]">
+                  <h2 className="font-editorial text-2xl sm:text-3xl font-semibold text-[var(--aura-text-primary)] truncate">
                     {todayLook.title}
                   </h2>
                 </div>
                 <button
                   onClick={() => onNavigate('stylist')}
-                  className="text-xs text-[var(--aura-text-faint)] hover:text-[var(--aura-text-primary)] flex items-center gap-1 cursor-pointer font-medium"
+                  className="text-xs text-[var(--aura-text-faint)] hover:text-[var(--aura-text-primary)] flex items-center gap-1 cursor-pointer font-medium shrink-0"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Change</span>
@@ -166,7 +169,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
 
               {/* Outfit Items Flatlay Visual */}
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {todayLook.itemIds.slice(0, 4).map((itemId) => {
                   const it = items.find((x) => x.id === itemId);
                   if (!it) return null;
@@ -206,10 +209,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
 
               {/* Actions */}
-              <div className="flex flex-wrap items-center gap-3 pt-2">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-2">
                 <button
                   onClick={() => onSelectOutfitForTryOn(todayLook)}
-                  className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--aura-btn-primary)] text-[var(--aura-btn-primary-text)] text-xs uppercase tracking-wider font-medium hover:bg-[var(--aura-btn-primary-hover)] transition-all cursor-pointer shadow-sm"
+                  className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[var(--aura-btn-primary)] text-[var(--aura-btn-primary-text)] text-xs uppercase tracking-wider font-medium hover:bg-[var(--aura-btn-primary-hover)] transition-all cursor-pointer shadow-sm w-full sm:w-auto"
                 >
                   <Eye className="w-3.5 h-3.5" />
                   <span>Virtual Try-On on Me</span>
@@ -217,7 +220,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
                 <button
                   onClick={handleLogTodayOutfit}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-full border border-[var(--aura-border-strong)] text-[var(--aura-text-primary)] text-xs uppercase tracking-wider font-medium hover:bg-[var(--aura-canvas)] transition-all cursor-pointer"
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-[var(--aura-border-strong)] text-[var(--aura-text-primary)] text-xs uppercase tracking-wider font-medium hover:bg-[var(--aura-canvas)] transition-all cursor-pointer flex-1 sm:flex-initial"
                 >
                   <CheckCircle className="w-3.5 h-3.5 text-[#4A7856] dark:text-[#78B588]" />
                   <span>{loggedToday ? 'Logged Today' : 'Wearing This Today'}</span>
@@ -225,7 +228,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
                 <button
                   onClick={() => onNavigate('beauty')}
-                  className="px-4 py-2.5 text-xs text-[var(--aura-text-muted)] hover:text-[var(--aura-text-primary)] font-medium cursor-pointer"
+                  className="px-3 py-2 text-xs text-[var(--aura-text-muted)] hover:text-[var(--aura-text-primary)] font-medium cursor-pointer"
                 >
                   View Hair & Makeup Recipe →
                 </button>
